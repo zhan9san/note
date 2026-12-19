@@ -55,20 +55,37 @@ startup. See [happy.toml](happy.toml) for the active settings.
   The token was exported in `~/.zshrc`, but Happy Desktop is a GUI app and
   starts the daemon without it, which failed with "Claude Code isn't signed
   in". The file is readable only by me (mode 600). Never commit the token.
-- `[defaults]` makes `claude-code/opus` the default for new conversations.
+- `[defaults]` makes `claude-code/opus` the default for new conversations,
+  unless the app has saved a default model of its own. See the next section.
 - `[providers.bedrock] enabled = false` turns off the built-in Bedrock account.
   Happy enables it by itself when `~/.aws` exists. See the troubleshooting
   section below.
 
-## Phone settings
+## App settings
 
-The Android app keeps its own defaults, and they override `[defaults]`.
+Happy Desktop and the Android app keep their own default model, and it
+overrides `[defaults]`. Here Happy Desktop had saved `anthropic/opus-5-5`, so
+every new chat ran on Happy's own loop and loaded no plugin, although
+`happy.toml` asked for `claude-code/opus`. The daemon keeps the saved default
+in its database:
+
+```sh
+sqlite3 -readonly ~/.happy/agent/agent.sqlite \
+  "SELECT setting_key, value_json FROM happy_agent_user_settings
+   WHERE setting_key LIKE '%model%';"
+```
+
+`happy-desktop.model.default` held `{"modelId":"anthropic/opus-5-5"}`. After
+the settings below it holds `{"modelId":"claude-code/opus"}`, and
+`happy-desktop.model.start` holds `"default"`.
 
 - Settings → Agents → **New Sessions Start On** → **Default Model**.
 - Settings → Agents → **Default Model** → **Claude Code · Opus**.
 - Settings → Agents → **Default Access Mode** → Auto or Full access.
 - In a chat, the model chip switches that chat's model, and tapping the chat
   title opens its page with the **Permission mode** row.
+- A chat keeps its model when the default changes. Start a new chat, or switch
+  the old one with the model chip.
 
 ## Restarting Happy Agent
 
@@ -132,8 +149,10 @@ restart Happy Agent.
 
 ### Plugins are missing
 
-Check that the conversation uses a `claude-code/*` model, then check the
-plugin is enabled:
+Happy gives no warning when a chat runs on its own loop: the model only says it
+has no such tool. First check which model the chat used (see below). An
+`anthropic/*` model is Happy's own loop, which loads no plugins. Then check
+the plugin is enabled:
 
 ```sh
 claude plugin list
@@ -142,12 +161,37 @@ claude plugin enable <plugin>@<marketplace>
 
 ### Which model did a conversation use
 
+Each chat is an agent in the daemon's database, with the model it last ran:
+
 ```sh
 sqlite3 -readonly ~/.happy/agent/agent.sqlite \
-  "SELECT datetime(bucket_start/1000,'unixepoch','localtime'), provider, model,
-   records FROM happy_agent_usage_hourly_totals ORDER BY bucket_start DESC
-   LIMIT 10;"
+  "SELECT datetime(updated_at/1000,'unixepoch','localtime'), agent_id,
+   json_extract(context_json,'\$.model') FROM happy_agent_usage_contexts
+   ORDER BY updated_at DESC LIMIT 10;"
 ```
+
+A Claude Code chat shows `claude-code/opus`, and Claude Code writes its
+transcript with the entrypoint `happy`:
+
+```sh
+grep -rl '"entrypoint":"happy"' ~/.claude/projects --include='*.jsonl'
+```
+
+### Jira calls fail with "MCP server returned an invalid tool result"
+
+On Happy's own loop I had added Atlassian's MCP server
+(`https://mcp.atlassian.com/v1/mcp`) to Happy itself. It signed in and
+answered simple calls such as `getAccessibleAtlassianResources` and
+`atlassianUserInfo`, but `getJiraIssue` and `searchJiraIssuesUsingJql` always
+failed with "MCP server returned an invalid tool result". Happy checks every
+MCP result against strict limits, such as a JSON nesting depth of 12
+(`packages/happy-agent-modules/sources/mcp/Mcp.ts` in the happy-agent source),
+and rejects results that break them. Which limit the Jira results break is not
+confirmed.
+
+Use a `claude-code/*` model instead: Claude Code then reaches Atlassian through
+its own Atlassian plugin, and the Jira calls work. If the server is still
+added in Happy, remove it so the two do not overlap.
 
 ### Logs
 
