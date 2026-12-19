@@ -1,0 +1,22 @@
+# Active settings in ~/Happy/Config/happy.toml (macOS) for Happy Agent.
+# Everything else in that file stays commented out, so built-in defaults apply.
+# The daemon reads this file only at startup: restart Happy Agent after a change.
+
+# Run Claude Code itself (its settings, CLAUDE.md, skills and plugins) on every claude account.
+[harnesses.claude_code]
+
+# The Happy Desktop app starts the daemon from the GUI, so it never sees variables exported
+# in ~/.zshrc. Give the Claude Code OAuth token to Happy here instead.
+# Never commit the real value.
+[providers.claude]
+oauth_token = "<CLAUDE_CODE_OAUTH_TOKEN>"
+
+# New conversations start on Claude Code Opus.
+[defaults]
+provider = "claude"
+model = "claude-code/opus"
+
+# Happy turns Bedrock on by itself when ~/.aws exists. Its AWS credential lookup falls back
+# to the EC2 metadata address 169.254.169.254, which hangs on this Mac and stalls GET /v0/config.
+[providers.bedrock]
+enabled = false
